@@ -14,7 +14,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from .graph import GraphStore
 from .parser import CodeParser
@@ -435,10 +435,19 @@ def incremental_update(
 _DEBOUNCE_SECONDS = 0.3
 
 
-def watch(repo_root: Path, store: GraphStore) -> None:
+def watch(
+    repo_root: Path,
+    store: GraphStore,
+    on_files_updated: Callable[..., Any] | None = None,
+) -> None:
     """Watch for file changes and auto-update the graph.
 
     Uses a 300ms debounce to batch rapid-fire saves into a single update.
+
+    Args:
+        on_files_updated: Optional callback invoked after each flush with
+            the store as its only argument. Used to run post-processing
+            (signatures, FTS, flows, communities) after file updates.
     """
     import threading
 
@@ -516,6 +525,12 @@ def watch(repo_root: Path, store: GraphStore) -> None:
 
             for abs_path in paths:
                 self._update_file(abs_path)
+
+            if paths and on_files_updated is not None:
+                try:
+                    on_files_updated(store)
+                except Exception as e:
+                    logger.error("Post-update callback failed: %s", e)
 
         def _update_file(self, abs_path: str):
             path = Path(abs_path)
